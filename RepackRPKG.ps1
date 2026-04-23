@@ -66,6 +66,45 @@ function Invoke-RpkgCli([string]$CliPath, [string[]]$Arguments) {
     }
 }
 
+function Get-UniqueDestinationPath([string]$DestinationPath) {
+    if (-not (Test-Path -LiteralPath $DestinationPath)) {
+        return $DestinationPath
+    }
+
+    $destinationDir = Split-Path -Path $DestinationPath -Parent
+    $fileNameWithoutExtension = [System.IO.Path]::GetFileNameWithoutExtension($DestinationPath)
+    $extension = [System.IO.Path]::GetExtension($DestinationPath)
+    $counter = 1
+
+    do {
+        $candidate = Join-Path $destinationDir ("{0}.{1}{2}" -f $fileNameWithoutExtension, $counter, $extension)
+        $counter++
+    } while (Test-Path -LiteralPath $candidate)
+
+    return $candidate
+}
+
+function Move-MergedSourceRpkgs([string[]]$RpkgPaths, [string]$DeleteDir) {
+    New-Item -ItemType Directory -Force -Path $DeleteDir | Out-Null
+
+    $seenPaths = @{}
+    foreach ($rpkgPath in $RpkgPaths) {
+        $resolvedPath = Resolve-InputRpkg -PathValue $rpkgPath
+        $pathKey = $resolvedPath.ToLowerInvariant()
+        if ($seenPaths.ContainsKey($pathKey)) {
+            continue
+        }
+        $seenPaths[$pathKey] = $true
+
+        $destinationPath = Join-Path $DeleteDir ([System.IO.Path]::GetFileName($resolvedPath))
+        $destinationPath = Get-UniqueDestinationPath -DestinationPath $destinationPath
+
+        Write-Host -NoNewline "Moved source RPKG to _DELETE: "
+        Write-Host -ForegroundColor Blue $destinationPath
+        Move-Item -LiteralPath $resolvedPath -Destination $destinationPath
+    }
+}
+
 function Write-MergePlanLine([string]$Prefix, [object]$BaseInfo, [object[]]$OverlayInfos) {
     Write-Host "$Prefix"
     Write-Host -NoNewline "  Base:     "
@@ -77,7 +116,7 @@ function Write-MergePlanLine([string]$Prefix, [object]$BaseInfo, [object[]]$Over
     }
 }
 
-function Merge-RpkgSet([string]$CliPath, [object]$BaseInfo, [object[]]$OverlayInfos) {
+function Merge-RpkgSet([string]$CliPath, [object]$BaseInfo, [object[]]$OverlayInfos, [string]$DeleteDir) {
     $baseRpkgResolved = Resolve-InputRpkg -PathValue $BaseInfo.Path
     $resolvedOverlayRpkgPaths = @()
     foreach ($overlayInfo in $OverlayInfos) {
@@ -159,6 +198,9 @@ function Merge-RpkgSet([string]$CliPath, [object]$BaseInfo, [object[]]$OverlayIn
     Write-Host ""
     Write-Host "Done. Generated merged RPKG:"
     Write-Host -ForegroundColor Blue $finalRpkg
+
+    $sourceRpkgPaths = @($baseRpkgResolved) + $resolvedOverlayRpkgPaths
+    Move-MergedSourceRpkgs -RpkgPaths $sourceRpkgPaths -DeleteDir $DeleteDir
     Write-Host ""
 }
 
@@ -167,6 +209,7 @@ if ([string]::IsNullOrWhiteSpace($RuntimeDir)) {
 }
 
 $runtimeDirResolved = Resolve-RuntimeDir -PathValue $RuntimeDir
+$deleteDir = Join-Path $runtimeDirResolved "_DELETE"
 $cliPath = Resolve-RpkgCliPath
 New-Item -ItemType Directory -Force -Path $FinalOutputDir | Out-Null
 
@@ -272,7 +315,7 @@ foreach ($mergePlan in $mergePlans) {
         continue
     }
 
-    Merge-RpkgSet -CliPath $cliPath -BaseInfo $mergePlan.Base -OverlayInfos $mergePlan.Overlays
+    Merge-RpkgSet -CliPath $cliPath -BaseInfo $mergePlan.Base -OverlayInfos $mergePlan.Overlays -DeleteDir $deleteDir
     $mergedCount++
 }
 
