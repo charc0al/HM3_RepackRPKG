@@ -1,46 +1,29 @@
 param(
-    [Parameter(Mandatory = $true, Position = 0)]
+    [Parameter(Mandatory = $false, Position = 0)]
     [string]$RuntimeDir
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-# Change this to your desired final output folder.
-$FinalOutputDir = "Z:\Code\RPKGTool\merged-rpkg-output"
+# Final output folder, relative to this script.
+$FinalOutputDir = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..\Runtime\RepackedRPKGs"))
 
-# Default points to the downloaded release CLI in this repo.
-# Set to "" to use auto-discovery instead.
-$RpkgCliPathOverride = "Z:\Code\RPKGTool\downloaded-builds\cli\rpkg-cli.exe"
+# Default input folder, relative to this script.
+$DefaultRuntimeDir = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..\Runtime"))
+
+# Use the rpkg CLI bundled with Simple Mod Framework.
+$RpkgCliPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\Third-Party\rpkg-cli.exe"))
 
 # Uses lower compression for faster generation.
 $UseQuickGeneration = $true
 
 function Resolve-RpkgCliPath {
-    if ($RpkgCliPathOverride -and (Test-Path -LiteralPath $RpkgCliPathOverride -PathType Leaf)) {
-        return (Resolve-Path -LiteralPath $RpkgCliPathOverride).Path
+    if (Test-Path -LiteralPath $RpkgCliPath -PathType Leaf) {
+        return (Resolve-Path -LiteralPath $RpkgCliPath).Path
     }
 
-    $candidates = @(
-        (Join-Path $PSScriptRoot "build\Release\rpkg-cli.exe"),
-        (Join-Path $PSScriptRoot "build\Debug\rpkg-cli.exe"),
-        (Join-Path $PSScriptRoot "out\build\x64-release\rpkg-cli.exe"),
-        (Join-Path $PSScriptRoot "out\build\release\rpkg-cli.exe"),
-        (Join-Path $PSScriptRoot "rpkg-cli.exe")
-    )
-
-    foreach ($candidate in $candidates) {
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-            return (Resolve-Path -LiteralPath $candidate).Path
-        }
-    }
-
-    $fromPath = Get-Command rpkg-cli.exe -ErrorAction SilentlyContinue
-    if ($null -ne $fromPath) {
-        return $fromPath.Source
-    }
-
-    throw "Could not find rpkg-cli.exe. Set `$RpkgCliPathOverride in this script."
+    throw "Could not find rpkg-cli.exe at expected path: $RpkgCliPath"
 }
 
 function Resolve-InputRpkg([string]$PathValue) {
@@ -177,6 +160,10 @@ function Merge-RpkgSet([string]$CliPath, [object]$BaseInfo, [object[]]$OverlayIn
     Write-Host "Done. Generated merged RPKG:"
     Write-Host -ForegroundColor Blue $finalRpkg
     Write-Host ""
+}
+
+if ([string]::IsNullOrWhiteSpace($RuntimeDir)) {
+    $RuntimeDir = $DefaultRuntimeDir
 }
 
 $runtimeDirResolved = Resolve-RuntimeDir -PathValue $RuntimeDir
